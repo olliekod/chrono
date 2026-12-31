@@ -11,7 +11,16 @@ namespace ChronoRecorder
     /// <param name="DroppedFrames">Frames FFmpeg had to throw away because they arrived faster than the output rate.</param>
     /// <param name="Speed">How fast the recording is being encoded compared with real time. Below 1 the encoder is behind.</param>
     public sealed record EncodeStats(
-        long Frames, double Fps, long DuplicatedFrames, long DroppedFrames, double Speed, double BitrateKbps, double OutSeconds, DateTime AtUtc);
+        long Frames, double Fps, long DuplicatedFrames, long DroppedFrames, double Speed, double BitrateKbps, double OutSeconds, DateTime AtUtc)
+    {
+        /// <summary>
+        /// Added to the log line when a recording stops, so a choppy clip or a capture that was restarted can be checked
+        /// afterwards. Empty when nothing was written.
+        /// </summary>
+        public string LogSummary() => Frames > 0
+            ? string.Create(CultureInfo.InvariantCulture, $": {Frames} frames, {100.0 * DuplicatedFrames / Frames:0}% repeated")
+            : "";
+    }
 
     /// <summary>
     /// Reads the lines FFmpeg prints for <c>-progress pipe:1</c>: blocks of <c>key=value</c> lines that each end with

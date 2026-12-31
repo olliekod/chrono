@@ -27,3 +27,4 @@ client/ui-tests/node_modules/
 
 # Downloaded build tools (Inno Setup)
 .tools/
+SettingsUploading.txt

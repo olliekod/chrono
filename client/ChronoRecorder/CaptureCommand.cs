@@ -51,6 +51,13 @@ namespace ChronoRecorder
     /// </summary>
     public static class CaptureCommand
     {
+        // max_framerate is a minimum gap between frames, and a new frame can only arrive on a screen refresh. Asking for
+        // exactly the recording's rate turns frames away whenever one comes a moment early, and each empty slot repeats
+        // the picture before it. Measured on a 180 Hz screen at 60 FPS: 8 to 10% of the recording was repeats, against
+        // 1% with twice the rate. Twice is enough for any game drawing at least as fast as the recording: a gap of half
+        // a video frame can never hold two real frames further apart than one.
+        private const int WindowFramesPerVideoFrame = 2;
+
         public static string Build(CaptureRequest r)
         {
             string encoder = EncoderProfile.Normalize(r.Encoder);
@@ -77,7 +84,7 @@ namespace ChronoRecorder
                 // game, never the desktop.
                 var b = r.Source.Bounds;
                 int w = b.Width - b.Width % 2, h = b.Height - b.Height % 2;
-                parts.Add($"-f lavfi -i \"gfxcapture=hwnd={r.Source.WindowHandle}:max_framerate={r.Fps}:width={w}:height={h}:resize_mode=scale_aspect:capture_cursor=true\"");
+                parts.Add($"-f lavfi -i \"gfxcapture=hwnd={r.Source.WindowHandle}:max_framerate={r.Fps * WindowFramesPerVideoFrame}:width={w}:height={h}:resize_mode=scale_aspect:capture_cursor=true\"");
             }
             else if (r.Source.Method == CaptureMethod.DesktopDuplication)
             {
@@ -132,7 +139,14 @@ namespace ChronoRecorder
             // Desktop Duplication frames are GPU textures. A hardware encoder takes them as they are; software
             // encoding has to bring them to system memory first, which costs CPU.
             if (r.Source.Method != CaptureMethod.Gdi && software)
+            {
+                // The window hands over more frames than the video keeps; drop the extras before paying to copy them.
+                // "select" only drops. The "fps" filter would also repeat frames to fill gaps, out of sight of the
+                // repeat count that CaptureStarvation and LoadGovernor go by.
+                if (r.Source.Method == CaptureMethod.WindowCapture)
+                    videoFilters.Add($"select='isnan(prev_selected_t)+gt(round(t*{r.Fps})\\,round(prev_selected_t*{r.Fps}))'");
                 videoFilters.Add("hwdownload,format=bgra,format=yuv420p");
+            }
 
             if (videoFilters.Count > 0)
                 parts.Add($"-vf \"{string.Join(",", videoFilters)}\"");

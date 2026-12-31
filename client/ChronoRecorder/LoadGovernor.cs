@@ -83,6 +83,7 @@ namespace ChronoRecorder
     ///    exact repeats, which plays back as a choppy slideshow at roughly a fifth of the frame rate it was saved at.
     ///    So a report also counts as behind when most of what it wrote since the last report was a repeat, not new
     ///    content: FFmpeg already reports this (<see cref="EncodeStats.DuplicatedFrames"/>), it just wasn't used before.
+    ///    Repeats only count while the game is the window in front: a game you have tabbed away from may stop drawing.
     /// Either way, a run of readings rather than one, because a loading screen legitimately has nothing new to draw for
     /// a moment, on either signal.
     /// </summary>
@@ -114,11 +115,11 @@ namespace ChronoRecorder
         /// it compares frame counts against the report before, so calling it twice on the same one would compare it
         /// with itself and find no new duplicates.
         /// </summary>
-        public GovernorVerdict Evaluate(EncodeStats stats, DateTime startedUtc, int currentLevel, int highestLevel)
+        public GovernorVerdict Evaluate(EncodeStats stats, DateTime startedUtc, int currentLevel, int highestLevel, bool gameInFront = true)
         {
             bool ready = stats.AtUtc - startedUtc >= Warmup && stats.Speed > 0;   // "N/A": nothing measured yet
             string reason = "";
-            bool bad = ready && IsBehind(stats, out reason);
+            bool bad = ready && IsBehind(stats, gameInFront, out reason);
             previous = stats;
 
             if (!ready)
@@ -144,7 +145,7 @@ namespace ChronoRecorder
             return new GovernorVerdict(false, true, reason);
         }
 
-        private bool IsBehind(EncodeStats stats, out string reason)
+        private bool IsBehind(EncodeStats stats, bool gameInFront, out string reason)
         {
             reason = "";
             if (stats.Speed < BehindBelow)
@@ -153,7 +154,7 @@ namespace ChronoRecorder
                 return true;
             }
 
-            if (previous != null)
+            if (gameInFront && previous != null)
             {
                 long newFrames = stats.Frames - previous.Frames;
                 long newDuplicates = stats.DuplicatedFrames - previous.DuplicatedFrames;

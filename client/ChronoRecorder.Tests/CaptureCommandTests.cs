@@ -83,7 +83,7 @@ namespace ChronoRecorder.Tests
         {
             string args = CaptureCommand.Build(Request("h264_nvenc", Window()));
 
-            Assert.Contains("-f lavfi -i \"gfxcapture=hwnd=4521098:max_framerate=60:width=2560:height=1440:resize_mode=scale_aspect:capture_cursor=true\"", args);
+            Assert.Contains("-f lavfi -i \"gfxcapture=hwnd=4521098:max_framerate=120:width=2560:height=1440:resize_mode=scale_aspect:capture_cursor=true\"", args);
             Assert.DoesNotContain("ddagrab", args);
             Assert.DoesNotContain("gdigrab", args);
             Assert.DoesNotContain("-vf", args);          // frames stay on the GPU
@@ -93,7 +93,7 @@ namespace ChronoRecorder.Tests
         [Fact]
         public void TheWindowCaptureFollowsTheFrameRate()
         {
-            Assert.Contains("max_framerate=144", CaptureCommand.Build(Request("h264_nvenc", Window(), fps: 144)));
+            Assert.Contains("max_framerate=288", CaptureCommand.Build(Request("h264_nvenc", Window(), fps: 144)));
         }
 
         [Fact]
@@ -102,12 +102,15 @@ namespace ChronoRecorder.Tests
             Assert.Contains("width=1918:height=1078", CaptureCommand.Build(Request("h264_nvenc", Window(w: 1919, h: 1079))));
         }
 
+        // Keeps the first frame that falls in each 1/60 s of video and nothing else.
+        private const string OnePerSlot = "select='isnan(prev_selected_t)+gt(round(t*60)\\,round(prev_selected_t*60))'";
+
         [Fact]
         public void SoftwareEncodingAWindow_BringsTheFrameToSystemMemory()
         {
             string args = CaptureCommand.Build(Request("libx264", Window()));
 
-            Assert.Contains("-vf \"hwdownload,format=bgra,format=yuv420p\"", args);
+            Assert.Contains($"-vf \"{OnePerSlot},hwdownload,format=bgra,format=yuv420p\"", args);
         }
 
         [Fact]
@@ -324,6 +327,17 @@ namespace ChronoRecorder.Tests
 
             Assert.Contains($"setpts=(time(0)-{T0:F3})/TB", args);
             Assert.Contains("-fps_mode cfr -r 60", args);
+        }
+
+        [Fact]
+        public void SoftwareWindowCapture_DropsTheExtraFrames_BeforeCopyingThemToTheProcessor()
+        {
+            // The window is asked for twice the frames the video keeps. A hardware encoder's extras cost nothing to
+            // throw away, but copying them to system memory would. They are only dropped here, never repeated: FFmpeg
+            // counts the repeats it makes at the output, and that count is how a stalled or struggling capture is noticed.
+            string args = CaptureCommand.Build(Synced(encoder: "libx264", source: new CaptureSource(CaptureMethod.WindowCapture, 0, new Rectangle(0, 0, 2560, 1440), 4521098)));
+
+            Assert.Contains($"-vf \"{ClockFilter},{OnePerSlot},hwdownload,format=bgra,format=yuv420p\"", args);
         }
 
         [Fact]

@@ -30,6 +30,7 @@ namespace ChronoRecorder
         private static int SegmentSeconds => RecorderConfig.SegmentSeconds;
         private string? resolvedEncoder;
         private List<AudioCapture> audioCaptures = new List<AudioCapture>();
+        private readonly DeviceWarnings deviceWarnings = new DeviceWarnings();
         private Size nativeSize;   // the monitor's size, which is what is recorded
 
         private System.Threading.Timer? monitorTimer;
@@ -299,8 +300,11 @@ namespace ChronoRecorder
         {
             Process? process;
             List<AudioCapture> audio;
+            string summary;
             lock (processLock)
             {
+                summary = ffmpegProcess != null ? latestStats?.LogSummary() ?? "" : "";
+
                 // Clearing these first tells the exit handler this stop was deliberate.
                 isRecording = false;
                 process = ffmpegProcess;
@@ -333,7 +337,7 @@ namespace ChronoRecorder
 
             foreach (var capture in audio) capture.Dispose();
             StopFocusWatch();
-            Console.WriteLine("✓ Recording stopped");
+            Console.WriteLine($"✓ Recording stopped{summary}");
         }
 
         /// <summary>
@@ -353,11 +357,14 @@ namespace ChronoRecorder
                 if (capture == null)
                 {
                     Console.WriteLine($"⚠ No {what}: {problem}");
-                    Warning?.Invoke($"Recording without {what}: {problem}.");
+                    if (deviceWarnings.ShouldTell(what, $"unavailable: {problem}"))
+                        Warning?.Invoke($"Recording without {what}: {problem}.");
                     return;
                 }
 
-                if (capture.FellBackToDefault) Warning?.Invoke($"The {what} you chose isn't available, so Windows' default is being used.");
+                if (capture.FellBackToDefault) Console.WriteLine($"⚠ The chosen {what} isn't available; using Windows' default");
+                if (deviceWarnings.ShouldTell(what, capture.FellBackToDefault ? $"missing: {deviceId}" : null))
+                    Warning?.Invoke($"The {what} you chose isn't available, so Windows' default is being used. You can pick another in Settings > Sound.");
                 capture.Failed += reason => OnAudioFailed(capture, what, reason);
                 captures.Add(capture);
             }
@@ -583,7 +590,10 @@ namespace ChronoRecorder
 
             latestStats = stats;
 
-            if (starvation != null && starvation.Observe(stats, started, GameInFront()))
+            // A game that isn't in front may not be drawing, so its repeated frames say nothing about this PC or the capture.
+            bool inFront = GameInFront();
+
+            if (starvation != null && starvation.Observe(stats, started, inFront))
             {
                 HandleStarvedCapture();
                 return;
@@ -594,7 +604,7 @@ namespace ChronoRecorder
 
             bool presetStep = LoadPlan.HasPresetStep(ResolveEncoder());
             int highest = LoadPlan.HighestUsefulLevel(config.Fps, presetStep, LoadPlan.MayLowerFrameRate(config.EncoderLoad));
-            var verdict = watching.Evaluate(stats, started, loadLevel, highest);
+            var verdict = watching.Evaluate(stats, started, loadLevel, highest, inFront);
 
             if (verdict.StepDown) { StepDownLoad(verdict.Reason); return; }
 

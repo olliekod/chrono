@@ -25,6 +25,17 @@ namespace ChronoRecorder.Tests
             return last;
         }
 
+        [Theory]
+        [InlineData(207040, 58696, ": 207040 frames, 28% repeated")]
+        [InlineData(1200, 0, ": 1200 frames, 0% repeated")]
+        [InlineData(0, 0, "")]
+        public void TheSummaryForTheLog_SaysHowMuchOfARecordingWasRepeats(long frames, long repeated, string expected)
+        {
+            var stats = new EncodeStats(frames, 60, repeated, 0, 1.0, 20000, frames / 60.0, Now);
+
+            Assert.Equal(expected, stats.LogSummary());
+        }
+
         [Fact]
         public void ABlock_IsReportedWhenItsProgressLineArrives_AndNotBefore()
         {
@@ -501,6 +512,43 @@ namespace ChronoRecorder.Tests
             Assert.Equal(new[] { false, false, false, false, true }, said);
         }
 
+        // A game you have tabbed away from may stop drawing altogether. Its picture repeating then says nothing about
+        // the graphics card.
+
+        [Theory]
+        [InlineData(0)]   // a step is left to take
+        [InlineData(2)]   // nothing left but the warning
+        public void RepeatedFrames_WhileTheGameIsNotInFront_AreNotTheGraphicsCardsFault(int level)
+        {
+            var g = new LoadGovernor();
+            g.Evaluate(DupReport(20, frames: 1200, duplicates: 0), Start, level, 2, gameInFront: false);
+
+            for (int i = 1; i <= 20; i++)
+                Assert.Equal(GovernorVerdict.None, g.Evaluate(DupReport(20 + i * 2, frames: 1200 + i * 120, duplicates: i * 120), Start, level, 2, gameInFront: false));
+        }
+
+        [Fact]
+        public void AnEncoderThatFallsBehind_CountsEvenWhenTheGameIsNotInFront()
+        {
+            var g = new LoadGovernor();
+            var results = Enumerable.Range(0, 5)
+                .Select(i => g.Evaluate(Report(20 + i * 2, 0.80), Start, 0, 2, gameInFront: false).StepDown).ToList();
+
+            Assert.Equal(new[] { false, false, false, false, true }, results);
+        }
+
+        [Fact]
+        public void ComingBackToTheGame_IsJudgedOnWhatHappenedSince_NotOnTheTimeAway()
+        {
+            var g = new LoadGovernor();
+            g.Evaluate(DupReport(20, frames: 1200, duplicates: 0), Start, 0, 2);
+            for (int i = 1; i <= 30; i++)
+                g.Evaluate(DupReport(20 + i * 2, frames: 1200 + i * 120, duplicates: i * 120), Start, 0, 2, gameInFront: false);
+
+            for (int i = 31; i <= 45; i++)
+                Assert.False(g.Evaluate(DupReport(20 + i * 2, frames: 1200 + i * 120, duplicates: 3600), Start, 0, 2).StepDown);
+        }
+
         [Fact]
         public void CallingEvaluateTwiceOnTheSameReport_ComparesItWithItself_SoTheSecondCallFindsNoNewDuplicates()
         {
@@ -651,7 +699,7 @@ namespace ChronoRecorder.Tests
         {
             string args = CaptureCommand.Build(Request(EncodeLoad.Light, fps: 30));
 
-            Assert.Contains("max_framerate=30", args);
+            Assert.Contains("max_framerate=60", args);
             Assert.Contains("-fps_mode cfr -r 30", args);
             Assert.Contains("-g 60", args);   // a keyframe every two seconds at any frame rate
         }

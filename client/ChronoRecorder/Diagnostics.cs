@@ -374,7 +374,7 @@ namespace ChronoRecorder
                 new("Encoding speed", speedText, stats != null ? Tone(stats.Speed > 0 && stats.Speed < 0.95, stats.Speed > 0 && stats.Speed < 0.99) : ""),
                 new("Encoded FPS", stats == null ? (facts.Recording ? "measuring..." : "not recording") : $"{stats.Fps:0.0}"),
                 new("Dropped frames", stats == null ? (facts.Recording ? "measuring..." : "not recording")
-                    : stats.DroppedFrames == 0 ? "0" : $"{stats.DroppedFrames} (FFmpeg's count. Bursts when a window is restored are normal, and nothing is lost while the speed above stays at 1.00x)"),
+                    : stats.DroppedFrames == 0 ? "0" : $"{stats.DroppedFrames} (FFmpeg's count of extra pictures it had no use for. It is normal for this to keep climbing while a game's window is recorded, and nothing is lost while the speed above stays at 1.00x)"),
                 new("Repeated frames", stats == null ? (facts.Recording ? "measuring..." : "not recording")
                     : stats.Frames <= 0 ? $"{stats.DuplicatedFrames}"
                     : $"{stats.DuplicatedFrames} ({100.0 * stats.DuplicatedFrames / stats.Frames:0}% of {stats.Frames} so far. A few is normal while the game isn't drawing; most of them means this PC can't keep up.)",
